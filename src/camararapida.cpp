@@ -1,11 +1,35 @@
 #include "camararapida.h"
 
+#include <QDebug>
 #include <QImage>
 #include <QMediaFormat>
 #include <QUrl>
 #include <QVideoFrame>
 #include <QVideoFrameFormat>
 #include <QVideoFrameInput>
+
+#ifdef Q_OS_ANDROID
+#include <android/log.h>
+#endif
+
+// Runik manda los mensajes de Qt a stderr, que en Android no se ve: esto va a logcat ("video-cap")
+namespace {
+struct Diag
+{
+    QString texto;
+    QDebug d{&texto};
+    ~Diag()
+    {
+#ifdef Q_OS_ANDROID
+        __android_log_write(ANDROID_LOG_WARN, "video-cap", texto.toUtf8().constData());
+#else
+        qWarning().noquote() << "video-cap:" << texto;
+#endif
+    }
+};
+}
+#define diag() Diag().d
+
 
 CamaraRapida::CamaraRapida(QObject *parent)
     : QObject(parent)
@@ -55,6 +79,7 @@ bool CamaraRapida::iniciar()
         return false;
     }
     const QVideoFrame primero = m_sink->videoFrame();
+    diag() << "iniciar" << m_archivo << primero.isValid() << primero.pixelFormat() << primero.handleType() << primero.size();
     if (!primero.isValid()) {
         ponerError(QStringLiteral("La cámara todavía no muestra imagen"));
         return false;
@@ -86,10 +111,18 @@ bool CamaraRapida::iniciar()
     m_grabador->setVideoFrameRate(m_cuadrosVideo);
     m_grabador->setQuality(QMediaRecorder::HighQuality);
     m_grabador->setOutputLocation(QUrl::fromLocalFile(m_archivo));
+    // Necesario en Qt 6.11: el codificador solo recalcula si acepta cuadros cuando recibe uno, se
+    // pausa o cambia autoStop. Sin esto, una entrada de cuadros recién creada nunca queda lista.
+    // (Con autoStop, un QVideoFrame vacío también terminaría la grabación; acá se usa stop().)
+    m_grabador->setAutoStop(true);
 
-    connect(m_entrada, &QVideoFrameInput::readyToSendVideoFrame, this, [this] { m_listo = true; });
+    connect(m_entrada, &QVideoFrameInput::readyToSendVideoFrame, this, [this] {
+        m_listo = true;
+        diag() << "listo para cuadros";
+    });
     connect(m_grabador, &QMediaRecorder::errorOccurred, this,
-            [this](QMediaRecorder::Error, const QString &texto) {
+            [this](QMediaRecorder::Error e, const QString &texto) {
+                diag() << "error del grabador" << e << texto;
                 ponerError(texto.isEmpty() ? QStringLiteral("Error al grabar") : texto);
                 const bool estaba = m_grabando;
                 m_timer.stop();
@@ -99,6 +132,7 @@ bool CamaraRapida::iniciar()
             });
     connect(m_grabador, &QMediaRecorder::recorderStateChanged, this,
             [this](QMediaRecorder::RecorderState s) {
+                diag() << "estado del grabador" << s;
                 if (s != QMediaRecorder::StoppedState || !m_grabando)
                     return;
                 QString archivo = m_grabador->actualLocation().toLocalFile();
@@ -113,6 +147,7 @@ bool CamaraRapida::iniciar()
     m_listo = true;
     m_grabando = true;
     m_grabador->record();
+    diag() << "record()" << m_tam << m_grabador->recorderState() << m_grabador->error() << m_grabador->errorString();
     m_reloj.start();
     m_timer.start(qMax(1, int(1000.0 / m_cuadrosCaptura)));
     emit estadoChanged();
@@ -123,14 +158,20 @@ bool CamaraRapida::iniciar()
 
 void CamaraRapida::tomar()
 {
-    if (!m_grabando || !m_entrada || !m_sink)
+    if (!m_grabando || !m_entrada || !m_sink) {
+        diag() << "tomar: falta algo" << m_grabando << (m_entrada != nullptr) << (m_sink != nullptr);
         return;
+    }
     const QVideoFrame f = m_sink->videoFrame();
-    if (!f.isValid())
+    if (!f.isValid()) {
+        diag() << "cuadro inválido";
         return;
+    }
     QImage img = f.toImage();              // ya aplica el giro y el espejo de la cámara
-    if (img.isNull())
+    if (img.isNull()) {
+        diag() << "toImage vacío" << f.pixelFormat() << f.handleType();
         return;
+    }
     if (img.size() != m_tam)
         img = img.scaled(m_tam, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     if (m_byn)
@@ -143,10 +184,13 @@ void CamaraRapida::tomar()
     cuadro.setStartTime(qint64(m_cuadros) * us);
     cuadro.setEndTime(qint64(m_cuadros + 1) * us);
     if (!m_entrada->sendVideoFrame(cuadro)) {
+        diag() << "cuadro salteado: el grabador no está listo";
         m_listo = false;                   // el grabador está ocupado: este cuadro se saltea
         return;
     }
     ++m_cuadros;
+    if (m_cuadros <= 3 || m_cuadros % 30 == 0)
+        diag() << "cuadro" << m_cuadros << img.size();
     emit cuadrosChanged();
 }
 
