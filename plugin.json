@@ -1,0 +1,6 @@
+{
+    "nombre": "video-cap",
+    "version": "1.0.0",
+    "modulo": "runik.VideoCap",
+    "descripcion": "Graba la cámara en cámara rápida (pocos cuadros por segundo, se ve acelerado como Chaplin)"
+}
