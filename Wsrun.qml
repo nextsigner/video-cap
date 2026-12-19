@@ -93,7 +93,7 @@ Item {
     Timer {         // reconexión
         interval: 3000
         repeat: true
-        running: r.activo && !r.conectado && ws.status !== WebSocket.Connecting
+        running: r.activo && r.servidor.trim() !== "" && !r.conectado && ws.status !== WebSocket.Connecting
         onTriggered: r.conectar()
     }
     Timer {         // si wsrun no contesta, lo vuelve a llamar

@@ -21,7 +21,7 @@ Window {
     title: "video-cap"
     color: "black"
 
-    readonly property string version: "1.1.0"
+    readonly property string version: "1.2.0"
     // Tamaño de letra de toda la pantalla. Ricardo no ve bien: va al doble del tamaño común
     // (escala 2). Todo lo demás (botones, márgenes) se calcula a partir de fs.
     readonly property real escala: 2
@@ -51,7 +51,7 @@ Window {
         property string ultimoVideo: ""
         // En vivo
         property bool usarPc: true
-        property string jsonwss: "ws://192.168.1.12:8765"
+        property string jsonwss: ""      // se completa solo: la IP donde se encontró wsrun
         property string sala: "wsrun"
         property string claveWsrun: ""
         property string rtmp: "rtmp://192.168.1.12:1935/live"
@@ -183,6 +183,7 @@ Window {
         }
     }
     property string archivoNormal: ""
+    readonly property string textoBusqueda: "Buscando wsrun: " + buscador.actual + " (" + buscador.probadas + " de " + buscador.total + ")"
 
     // ---------------- Cámara rápida (plugin de este repositorio) ----------------
     property var rapidaObj: null
@@ -276,16 +277,44 @@ Window {
         servidor: cfg.jsonwss
         sala: cfg.sala
         clave: cfg.claveWsrun
-        onListo: if (app.pidiendoVivo && app.t && cfg.usarPc) app.pedirServidor()
-        onErrorChanged: if (error !== "" && app.pidiendoVivo) app.pasoVivo = error
+        onListo: {
+            buscador.detener()
+            tEsperaPc.stop()
+            if (app.pidiendoVivo && app.t && cfg.usarPc) app.pedirServidor()
+        }
+        onErrorChanged: if (error !== "" && app.pidiendoVivo && !buscador.buscando) app.pasoVivo = error
     }
+    // Si la IP guardada no contesta en 5 segundos, se busca wsrun en toda la red
     Timer {
         id: tEsperaPc
-        interval: 20000
-        onTriggered: if (app.pidiendoVivo && !pc.pcLista) {
-            app.pidiendoVivo = false
-            app.avisar("La PC no contesta. ¿Están corriendo jsonwss y wsrun? " + pc.error)
+        interval: 5000
+        onTriggered: if (!pc.pcLista) app.buscarPc()
+    }
+    Buscador {
+        id: buscador
+        sala: cfg.sala !== "" ? cfg.sala : "wsrun"
+        onEncontrado: (ip, host) => {
+            cfg.jsonwss = "ws://" + ip + ":8765"          // queda guardada para la próxima vez
+            cJson.text = cfg.jsonwss
+            app.avisar("wsrun encontrado en " + ip + (host !== "" ? " (" + host + ")" : "") + ". La IP quedó guardada.")
+            pc.activo = true
+            pc.conectar()
         }
+        onTerminado: (ok) => {
+            if (ok) return
+            app.avisar("No encontré wsrun en la red " + red + "2 a " + red + "254. ¿Está prendida la PC con jsonwss y wsrun?")
+            if (app.pidiendoVivo) { app.pidiendoVivo = false; app.pasoVivo = "" }
+        }
+    }
+    function buscarPc() {
+        if (buscador.buscando || pc.pcLista) return
+        buscador.buscar(pc.host)       // primero la IP guardada, después 2, 3, 4…
+    }
+    function conectarPc() {
+        pc.activo = true
+        if (cfg.jsonwss === "") { buscarPc(); return }
+        pc.conectar()
+        tEsperaPc.restart()
     }
 
     function transmitir() {
@@ -301,10 +330,9 @@ Window {
         }
         if (!t.disponible) { pidiendoVivo = false; avisar("Hace falta Runik v1.12.19.1 o más nuevo para transmitir"); return }
         if (cfg.usarPc) {
-            pasoVivo = "Conectando con la PC (" + pc.urlSala() + ")…"
-            pc.activo = true
-            tEsperaPc.restart()
-            if (pc.pcLista) pedirServidor()
+            if (pc.pcLista) { pedirServidor(); return }
+            pasoVivo = "Conectando con la PC…"
+            if (!buscador.buscando) conectarPc()
         } else {
             empezarStream(cfg.rtmp)
         }
@@ -341,7 +369,7 @@ Window {
         pedirPermisos()
         if (hayPermiso) abrir()
         cargarPlugin()
-        if (cfg.usarPc && cfg.claveWsrun !== "") pc.activo = true
+        if (cfg.usarPc) conectarPc()      // la IP guardada, o la busca en la red
     }
     Connections { target: md; function onVideoInputsChanged() { if (!cam.active) app.abrir() } }
     // Si la app pasa a segundo plano o se cierra, Android corta la cámara: se termina la grabación
@@ -464,14 +492,16 @@ Window {
         spacing: app.fs * 0.6
 
         Text {
-            visible: app.pasoVivo !== "" || app.aviso !== "" || app.estadoPlugin !== ""
+            visible: app.pasoVivo !== "" || app.aviso !== "" || app.estadoPlugin !== "" || (buscador.buscando && app.pidiendoVivo)
             width: parent.width
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             color: "white"
             style: Text.Outline; styleColor: "black"
             font.pixelSize: app.fs * 0.9
-            text: app.aviso !== "" ? app.aviso : (app.pasoVivo !== "" ? app.pasoVivo : (app.rapida ? app.estadoPlugin : ""))
+            text: app.aviso !== "" ? app.aviso
+                  : (buscador.buscando && (app.pidiendoVivo || app.verAjustes) ? app.textoBusqueda
+                  : (app.pasoVivo !== "" ? app.pasoVivo : (app.rapida ? app.estadoPlugin : "")))
         }
 
         Boton {   // resumen de la cámara rápida: abre sus opciones
@@ -607,7 +637,7 @@ Window {
                     Boton { texto: "Servidor en la PC (wsrun)"; marcado: cfg.usarPc; onTocado: cfg.usarPc = true }
                     Boton { texto: "Otro"; marcado: !cfg.usarPc; onTocado: cfg.usarPc = false }
                 }
-                Etiqueta { visible: cfg.usarPc; text: "jsonwss en la PC (ws://IP:8765 o solo la IP). El servidor RTMP se arranca en esa misma PC." }
+                Etiqueta { visible: cfg.usarPc; text: "jsonwss en la PC (ws://IP:8765 o solo la IP). Si está vacío o no contesta, video-cap la busca en la red y la guarda. El servidor RTMP se arranca en esa misma PC." }
                 Campo { id: cJson; visible: cfg.usarPc; text: cfg.jsonwss; Accessible.name: "jsonwss" }
                 Etiqueta { visible: cfg.usarPc; text: "Sala" }
                 Campo { id: cSala; visible: cfg.usarPc; text: cfg.sala; Accessible.name: "Sala" }
@@ -621,14 +651,17 @@ Window {
                 Campo { id: cClaveS; text: cfg.claveStream; Accessible.name: "Clave de la transmisión" }
                 Etiqueta {
                     visible: cfg.usarPc
-                    text: "Estado: " + (pc.pcLista ? "conectado a " + pc.pcHost : (pc.conectado ? "jsonwss sí, wsrun no contesta" : "sin conexión"))
-                          + (pc.error !== "" ? " · " + pc.error : "")
+                    text: (buscador.buscando ? app.textoBusqueda + "\n" : "")
+                          + "Estado: " + (pc.pcLista ? "conectado a " + pc.pcHost + " (" + pc.host + ")" : (pc.conectado ? "jsonwss sí, wsrun no contesta" : "sin conexión"))
+                          + (pc.error !== "" && !pc.pcLista ? " · " + pc.error : "")
                           + "\nVer el vivo: rtmp://" + pc.host + ":1935/live/" + cfg.claveStream
                 }
                 Flow {
                     visible: cfg.usarPc
                     width: colAj.width; spacing: app.fs * 0.5
-                    Boton { texto: "Probar conexión"; onTocado: { app.guardarAjustes(); pc.activo = true; pc.conectar() } }
+                    Boton { texto: "Probar conexión"; onTocado: { app.guardarAjustes(); app.conectarPc() } }
+                    Boton { texto: buscador.buscando ? "Detener búsqueda" : "Buscar wsrun"
+                            onTocado: { if (buscador.buscando) buscador.detener(); else { app.guardarAjustes(); pc.activo = true; buscador.buscar(pc.host) } } }
                     Boton { texto: "Ver en la PC (ffplay)"; habilitado: pc.pcLista; onTocado: app.comandoPc(cfg.cmdVer, "ffplay") }
                     Boton { texto: "Apagar servidor"; habilitado: pc.pcLista; onTocado: app.comandoPc(cfg.cmdApagar, "Apagar") }
                 }

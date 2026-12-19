@@ -67,11 +67,14 @@ video-cap (celular) ──────────────── RTMP :1935 
 1. En la PC (por ejemplo la Mac Mini) tienen que estar corriendo **jsonwss** y **wsrun**
    (ver [wsrun](https://github.com/nextsigner/wsrun)). Para el servidor hace falta `wine` y, para verlo ahí
    mismo, `ffplay`.
-2. En **Ajustes**: la IP de jsonwss (`ws://IP:8765`), la sala (`wsrun`) y la clave de wsrun
-   (`./wsrun.sh clave` en la PC). **Probar conexión** muestra si wsrun contesta.
-3. **En vivo**: video-cap le pide a wsrun que arranque el servidor (si no está bajado, lo clona en
+2. **La IP de la PC se busca sola.** Al abrir video-cap (y al tocar **En vivo**) prueba la IP guardada; si no
+   contesta en 5 segundos, o no hay ninguna, recorre la red del celular en orden (192.168.1.2, .3, .4… hasta .254)
+   hasta que **wsrun** contesta. La IP encontrada queda guardada para la próxima vez. Recorrer toda la red tarda
+   menos de 30 segundos. En **Ajustes** está **Buscar wsrun** para buscarla a mano y el campo para escribirla.
+3. En **Ajustes**, la clave de wsrun (`./wsrun.sh clave` en la PC). **Probar conexión** muestra si wsrun contesta.
+4. **En vivo**: video-cap le pide a wsrun que arranque el servidor (si no está bajado, lo clona en
    `~/rtmp-server`; si ya está corriendo, lo deja) y transmite a `rtmp://IP-de-la-PC:1935/live/videocap`.
-4. Para verlo: **Ver en la PC (ffplay)** en Ajustes, o desde cualquier reproductor (VLC, ffplay, OBS)
+5. Para verlo: **Ver en la PC (ffplay)** en Ajustes, o desde cualquier reproductor (VLC, ffplay, OBS)
    `rtmp://IP-de-la-PC:1935/live/videocap`. **Apagar servidor** lo cierra.
 
 El comando que arranca el servidor se puede cambiar en Ajustes. El de fábrica es:
