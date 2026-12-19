@@ -29,11 +29,14 @@ adb shell am start -n org.unikode.runik/org.qtproject.qt.android.bindings.QtActi
 |---|---|
 | **Frontal / Trasera** | Cambia de cámara (no mientras graba). |
 | **Normal** | Graba video y sonido a velocidad normal. |
-| **Rápida** | Cámara rápida: toma pocos cuadros por segundo y el video se ve acelerado. Sin sonido. |
+| **Rápida** | Cámara rápida: toma pocos cuadros por segundo y el video se ve acelerado. Sin sonido. El botón **Rápida x10 · Cambiar** abre sus opciones. |
 | **● Grabar / ■ Detener** | Empieza y termina la grabación. Arriba se ve el tiempo. |
 | **En vivo** | Transmite por RTMP. Mientras está en vivo los botones se esconden: tocar la pantalla los muestra. |
 | **▶ Último** | Reproduce el último video grabado. |
 | **Ajustes** | Datos del servidor RTMP y de wsrun. |
+
+La letra es grande (el doble de lo común), para personas que no ven bien: se cambia con `escala` en
+`main.qml`.
 
 Los videos se guardan en `Documents/video-cap/` del celular (`video_AAAAMMDD_HHMMSS.mp4` y
 `rapida_AAAAMMDD_HHMMSS.mp4`).
