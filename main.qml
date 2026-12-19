@@ -21,7 +21,7 @@ Window {
     title: "video-cap"
     color: "black"
 
-    readonly property string version: "1.0.0"
+    readonly property string version: "1.0.1"
     readonly property real fs: Math.max(14, Math.min(width, height) / 28)
     readonly property color cVerde: "#00ff44"
     readonly property color cRojo: "#ff3b3b"
@@ -340,6 +340,18 @@ Window {
         if (cfg.usarPc && cfg.claveWsrun !== "") pc.activo = true
     }
     Connections { target: md; function onVideoInputsChanged() { if (!cam.active) app.abrir() } }
+    // Si la app pasa a segundo plano o se cierra, Android corta la cámara: se termina la grabación
+    // para que el .mp4 quede bien cerrado (si no, no se puede reproducir).
+    Connections {
+        target: Qt.application
+        function onStateChanged() {
+            if (Qt.application.state !== Qt.ApplicationActive && app.grabando && !app.enVivo) {
+                app.detenerGrabacion()
+                app.avisar("Grabación terminada: la app pasó a segundo plano")
+            }
+        }
+    }
+    Component.onDestruction: detenerGrabacion()
 
     // ================= Pantalla =================
     VideoOutput {
@@ -537,6 +549,7 @@ Window {
         }
         function cerrar() { player.stop(); player.source = ""; visible = false }
         MediaPlayer { id: player; videoOutput: vistaPlayer; audioOutput: AudioOutput {}
+            loops: MediaPlayer.Infinite     // una cámara rápida corta dura menos de un segundo
             onErrorOccurred: function (e, texto) { app.avisar("No se pudo reproducir: " + texto) } }
         VideoOutput { id: vistaPlayer; anchors.fill: parent }
         MouseArea { anchors.fill: parent; onClicked: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play() }
